@@ -3,6 +3,8 @@ const { MESSAGE_STATUS } = require('../models/message.model');
 
 const E164_PHONE_REGEX = /^\+[1-9]\d{6,14}$/;
 const MAX_SMS_BODY_LENGTH = 1600;
+const MIN_REJECTION_REASON_LENGTH = 3;
+const MAX_REJECTION_REASON_LENGTH = 500;
 const VALID_STATUSES = Object.values(MESSAGE_STATUS);
 
 const createMessageValidator = [
@@ -45,10 +47,26 @@ const listMessagesValidator = [
     .withMessage(`status must be one of: ${VALID_STATUSES.join(', ')}.`),
 ];
 
+const rejectMessageValidator = [
+  body('reason')
+    .exists({ values: 'null' })
+    .withMessage('Rejection reason is required.')
+    .bail()
+    .isString()
+    .withMessage('Rejection reason must be a string.')
+    .bail()
+    .trim()
+    .isLength({ min: MIN_REJECTION_REASON_LENGTH, max: MAX_REJECTION_REASON_LENGTH })
+    .withMessage(
+      `Rejection reason must be between ${MIN_REJECTION_REASON_LENGTH} and ${MAX_REJECTION_REASON_LENGTH} characters.`
+    ),
+];
+
 module.exports = {
   E164_PHONE_REGEX,
   MAX_SMS_BODY_LENGTH,
   createMessageValidator,
   messageIdParamValidator,
   listMessagesValidator,
+  rejectMessageValidator,
 };

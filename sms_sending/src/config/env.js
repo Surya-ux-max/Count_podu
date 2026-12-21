@@ -49,6 +49,13 @@ const env = Object.freeze({
     windowMs: parsePositiveInt(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000, 'RATE_LIMIT_WINDOW_MS'),
     max: parsePositiveInt(process.env.RATE_LIMIT_MAX, 100, 'RATE_LIMIT_MAX'),
   }),
+  // DEVELOPMENT-ONLY auth credentials loaded from environment (blocked in production).
+  devAuth: Object.freeze({
+    senderId: process.env.DEV_SENDER_ID || 'sender-dev-1',
+    senderToken: process.env.DEV_SENDER_TOKEN || '',
+    reviewerId: process.env.DEV_REVIEWER_ID || 'reviewer-dev-1',
+    reviewerToken: process.env.DEV_REVIEWER_TOKEN || '',
+  }),
 });
 
 module.exports = env;
