@@ -1,0 +1,50 @@
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+load_dotenv(_PROJECT_ROOT / ".env")
+
+_VALID_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    tavily_api_key: str
+    tavily_search_depth: str = "basic"
+    tavily_max_results: int = 5
+
+
+def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
+    if raw_value is None or raw_value.strip() == "":
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"Invalid integer for {name}: {raw_value!r}") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be greater than 0, got {value}")
+    return value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    search_depth = (os.getenv("TAVILY_SEARCH_DEPTH") or "basic").strip().lower()
+    if search_depth not in _VALID_SEARCH_DEPTHS:
+        allowed = ", ".join(sorted(_VALID_SEARCH_DEPTHS))
+        raise ValueError(
+            f"Invalid TAVILY_SEARCH_DEPTH {search_depth!r}. Expected one of: {allowed}"
+        )
+
+    return Settings(
+        tavily_api_key=(os.getenv("TAVILY_API_KEY") or "").strip(),
+        tavily_search_depth=search_depth,
+        tavily_max_results=_parse_positive_int(
+            os.getenv("TAVILY_MAX_RESULTS"),
+            default=5,
+            name="TAVILY_MAX_RESULTS",
+        ),
+    )
