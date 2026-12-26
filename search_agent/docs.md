@@ -1,6 +1,6 @@
 # Search Agent — Step-by-Step Beginner Guide
 
-This guide walks you through **every step** we took to build this **LangGraph + Tavily + Groq (`openai/gpt-oss-20b`)** search agent from scratch—so you can read, understand, and rebuild the exact same project on your own computer.
+This guide walks you through **every step** we took to build this **LangGraph + Tavily + Firecrawl + Groq (`openai/gpt-oss-20b`)** search agent from scratch—so you can read, understand, and rebuild the exact same project on your own computer.
 
 ---
 
@@ -49,9 +49,10 @@ Install these on your machine first:
 2. **uv** (fast Python package & environment manager) — check with `uv --version`
 3. **Node.js 20.1+** *(optional, only needed for the Tavily CLI & agent skills)* — check with `node -v`
 4. **Git** — check with `git --version`
-5. Two free API keys:
+5. Three free API keys:
    - **Tavily API key** from https://app.tavily.com (starts with `tvly-...`)
    - **Groq API key** from https://console.groq.com (starts with `gsk_...`)
+   - **Firecrawl API key** from https://www.firecrawl.dev (starts with `fc-...`)
 
 > **Important naming note:** We use **Groq** (`groq.com`, key prefix `gsk_`, model `openai/gpt-oss-20b`), **not** xAI Grok (`xai-`).
 
@@ -200,10 +201,11 @@ In `pyproject.toml`, add a build system (`hatchling`) and a CLI command (`search
 [project]
 name = "search-agent"
 version = "0.1.0"
-description = "Search agent built with LangGraph, Tavily, and Groq (openai/gpt-oss-20b)."
+description = "Search agent built with LangGraph, Tavily, Firecrawl, and Groq (openai/gpt-oss-20b)."
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "firecrawl>=4.63.0",
     "langchain-groq>=1.2.1",
     "langgraph>=1.3.6",
     "python-dotenv>=1.2.5",
@@ -229,20 +231,25 @@ Why this matters: running `uv sync` installs `search_agent` cleanly in editable 
 
 Build from the bottom up so each layer only depends on layers below it:
 
-### 1. Configuration — `src/search_agent/config/settings.py`
-- Loads `.env` relative to the project root (`Path(__file__).resolve().parents[3] / ".env"`), so it works even if you run Python from a different folder.
-- Validates values (`TAVILY_SEARCH_DEPTH`, positive `TAVILY_MAX_RESULTS`, `GROQ_TEMPERATURE` between `0.0` and `2.0`).
-- Exports a cached, immutable `Settings` object via `get_settings()`.
-- **Rule:** No other file reads `os.getenv(...)` directly.
+### 1. Configuration & Capabilities — `src/search_agent/config/`
+- `settings.py`:
+  - Loads `.env` relative to the project root (`Path(__file__).resolve().parents[3] / ".env"`), so it works even if you run Python from a different folder.
+  - Validates values (`TAVILY_SEARCH_DEPTH`, positive `TAVILY_MAX_RESULTS`, `GROQ_TEMPERATURE` between `0.0` and `2.0`).
+  - Reads `FIRECRAWL_API_KEY` (with a fallback for lowercase `firecrawl_api_key`).
+  - Exports a cached, immutable `Settings` object via `get_settings()`.
+  - **Rule:** No other file reads `os.getenv(...)` directly.
+- `capabilities.py`:
+  - Single source of truth for `AGENT_NAME` (`Search Agent`), calm executive behavior (`AGENT_STYLE`), verified `CAPABILITIES`, and honest `LIMITATIONS`.
+  - Shared by the router and direct-chat node so the agent never claims tools it doesn't have.
 
 ### 2. LLM Client — `src/search_agent/llm/client.py`
 - `get_chat_model()` checks that `GROQ_API_KEY` is set (fail-fast clear error if missing) and returns a cached `ChatGroq` instance configured with `GROQ_MODEL` (`openai/gpt-oss-20b`), `GROQ_TEMPERATURE`, `timeout=30`, and `max_retries=2`.
 
 ### 3. Structured Schemas & Shared State
 - `src/search_agent/schemas/responses.py` defines Pydantic contracts enforced via Groq `with_structured_output(..., method="json_schema")`:
-  - `RouteDecision`: chooses both `route` (`tavily_search`, `firecrawl_scrape`, `firecrawl_map`, `firecrawl_crawl`) and `response_format` (`direct_answer`, `summary`, `bullet_list`, `comparison_table`, `detailed_report`, `json`) plus `search_query` and `reason`.
-  - `AgentResponse` & `KeyPoint`: guarantees structured, grounded output (`title`, `summary`, `key_points`, `table_headers`, `table_rows`, `details`, `citations_used`).
-- `src/search_agent/state/agent_state.py` defines `SearchResult` and `AgentState` shared across all LangGraph nodes.
+  - `RouteDecision`: chooses `route` (`direct_chat`, `tavily_search`, `firecrawl_scrape`, `firecrawl_map`, `firecrawl_crawl`), `response_format` (`direct_answer`, `summary`, `bullet_list`, `comparison_table`, `detailed_report`, `json`), `search_query`, and `reason`.
+  - `AgentResponse` & `KeyPoint`: guarantees structured, grounded output (`title`, `summary`, `key_points`, `table_headers`, `table_rows`, `details`, `next_actions`, `citations_used`).
+- `src/search_agent/state/agent_state.py` defines `SearchResult`, `ChatMessage`, and `AgentState` (including `chat_history`, `route_reason`, `response_format`, and `structured_response`) shared across all LangGraph nodes.
 
 ### 4. Search & Scraping Tools — `src/search_agent/tools/`
 - `tavily_tool.py` wraps the official `tavily.TavilyClient` SDK:
@@ -258,18 +265,19 @@ Build from the bottom up so each layer only depends on layers below it:
 
 ### 5. Graph Nodes — `src/search_agent/nodes/`
 Each node takes `state: AgentState` and returns a dictionary with **only** the keys it updates:
-- `router_node.py` (`route_request`) — asks Groq to choose `tavily_search`, `firecrawl_scrape`, `firecrawl_map`, or `firecrawl_crawl`, extracts any real URL via regex (safety guard: if no URL is present, always falls back to `tavily_search`), and builds a concise `search_query` for Tavily.
+- `router_node.py` (`route_request`) — uses Groq structured output, verified capabilities, and recent `chat_history` to choose the route (`direct_chat`, `tavily_search`, `firecrawl_scrape`, `firecrawl_map`, or `firecrawl_crawl`) and `response_format`. Extracts real URLs via regex (safety guard: never calls Firecrawl without a real URL) and resolves pronouns like `"it"` from recent turns.
+- `chat_node.py` (`direct_chat_node`) — handles greetings, identity/capability/limit questions, and conversational follow-ups with zero web API calls, grounded in `capabilities.py`.
 - `search_node.py` (`web_search`) — calls Tavily `search_web()`, normalizes results, and deduplicates source URLs.
-- `firecrawl_node.py` — provides `firecrawl_scrape_node`, `firecrawl_map_node`, and `firecrawl_crawl_node` with safe size/page limits (`12,000` chars per single scrape, `25` links for map, `5` pages max for crawl).
-- `answer_node.py` (`write_answer`) — formats numbered sources (`[1]`, `[2]`, ...) and asks Groq to answer using **only** those sources with inline citations.
+- `firecrawl_node.py` — provides `firecrawl_scrape_node`, `firecrawl_map_node` (one `SearchResult` per URL so citations align 1-to-1), and `firecrawl_crawl_node` with safe limits (`12,000` chars per single scrape, `25` links for map, `5` pages max at `3,000` chars/page for crawl).
+- `answer_node.py` (`write_answer`) — formats numbered sources (`[1]`, `[2]`, ...) and asks Groq to return a grounded, schema-validated `AgentResponse` in an executive tone, quoting exact pricing/limits and suggesting 2–3 `next_actions`.
 
 ### 6. Graph Wiring — `src/search_agent/graph/workflow.py`
-- `build_graph()` creates a `StateGraph(AgentState)`, adds `route_request`, the 4 tool nodes, and `write_answer`, connects them with `add_conditional_edges(...)`, and compiles the graph.
-- `run_search_agent(question)` validates non-empty input and invokes the compiled graph.
+- `build_graph()` creates a `StateGraph(AgentState)`, adds `route_request`, `direct_chat` (`→ END`), the 4 web tool nodes (`→ write_answer → END`), connects them with `add_conditional_edges(...)`, and compiles the graph.
+- `run_search_agent(question, chat_history=None)` validates non-empty input and invokes the compiled graph.
 
 ### 7. Output Formatter & CLI — `src/search_agent/formatters/` & `main.py`
-- `response_formatter.py` renders `AgentState["structured_response"]` into clean Markdown (table, bullets, report, direct answer) or valid JSON when `response_format == "json"`.
-- `main.py` reads your prompt from CLI args (or interactive input) and prints `format_agent_output(result)`.
+- `response_formatter.py` renders `AgentState["structured_response"]` into clean Markdown (`direct_answer`, `summary`, `bullet_list`, `comparison_table`, `detailed_report`) with `Suggested Next Steps:`, or valid indented JSON when `response_format == "json"`.
+- `main.py` supports both one-shot CLI queries (`uv run search-agent "..."`) and an interactive multi-turn session (`uv run search-agent`, keeping the last 12 messages / 6 turns; type `exit` or `quit` to stop).
 
 *(Every package folder has a small `__init__.py` that cleanly re-exports its public functions so imports stay short and readable.)*
 
@@ -283,13 +291,23 @@ From inside `search_agent/`:
 # 1. Sync environment & register the editable package
 uv sync
 
-# 2. General question (routes to Tavily)
+# 2. Capabilities / limits (routes to direct_chat — zero web calls)
+uv run search-agent "What can you do, and what are your limits?"
+
+# 3. General question (routes to Tavily)
 uv run search-agent "What is LangGraph and when should I use it?"
 
-# 3. Specific URL (routes to Firecrawl scrape)
-uv run search-agent "Scrape and summarize https://www.firecrawl.dev/"
+# 4. Comparison table (routes to Tavily + comparison_table)
+uv run search-agent "Compare Tavily vs Firecrawl for AI agents"
 
-# 4. Or run interactively
+# 5. Specific URL as JSON (routes to Firecrawl scrape + json)
+uv run search-agent "Return as JSON the main features of https://www.firecrawl.dev/"
+
+# 6. Site map & bounded crawl (Firecrawl)
+uv run search-agent "Map the main pages on https://www.firecrawl.dev/"
+uv run search-agent "Crawl https://www.firecrawl.dev/ and summarize the main features"
+
+# 7. Interactive multi-turn session (keeps last 6 turns in memory)
 uv run search-agent
 ```
 
@@ -297,7 +315,7 @@ uv run search-agent
 
 Verify `.env` keys load (without printing any secrets):
 ```powershell
-uv run python -c "from search_agent.config import get_settings; s = get_settings(); print('model:', s.groq_model, 'has_tavily:', bool(s.tavily_api_key), 'has_groq:', bool(s.groq_api_key))"
+uv run python -c "from search_agent.config import get_settings; s = get_settings(); print('model:', s.groq_model, 'tavily:', bool(s.tavily_api_key), 'groq:', bool(s.groq_api_key), 'firecrawl:', bool(s.firecrawl_api_key))"
 ```
 
 Verify Tavily search alone:
@@ -313,6 +331,7 @@ uv run python -c "from search_agent.tools import search_web; r = search_web('Lan
 | --- | --- | --- |
 | `TAVILY_API_KEY is not set` | Missing `.env` or empty key | Copy `.env.example` to `.env` and add your `tvly-...` key. |
 | `GROQ_API_KEY is not set` | Missing Groq key in `.env` | Add your `gsk_...` key from https://console.groq.com to `.env`. |
+| `FIRECRAWL_API_KEY is not set` | Missing Firecrawl key in `.env` | Add your `fc-...` key from https://www.firecrawl.dev to `.env`. |
 | `AuthenticationError` / `401` from Groq | Wrong key (e.g. xAI Grok key instead of Groq) | Make sure the key comes from **Groq** (`console.groq.com`) and starts with `gsk_`. |
 | `ModuleNotFoundError: No module named 'search_agent'` | Package not synced | Run `uv sync` inside `search_agent/`. |
 | `.env` shows up in `git status` | Missing ignore rule or previously tracked | Check `.gitignore` has `.env`; if already tracked, run `git rm --cached .env`. |
@@ -325,4 +344,5 @@ Once this baseline runs smoothly, easy upgrades fit cleanly into the existing fo
 1. **Unit tests** in `tests/` (mocking `search_web` and `get_chat_model` so tests run offline with zero API cost).
 2. **Conditional routing** in `graph/workflow.py` (e.g., retry with a broader query if Tavily returns 0 results).
 3. **URL extraction** using the existing `extract_urls()` tool for deeper reading on top hits.
-4. **Streaming responses** or conversation memory with a LangGraph checkpointer.
+4. **Persistent memory** using a LangGraph SQLite checkpointer (current memory lasts for one interactive CLI session only).
+5. **HTTP API / web UI** (e.g., FastAPI wrapping `run_search_agent()` and returning `structured_response`).
