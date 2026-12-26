@@ -5,8 +5,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
-load_dotenv(_PROJECT_ROOT / ".env")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE = PROJECT_ROOT / ".env"
+
+load_dotenv(ENV_FILE)
 
 _VALID_SEARCH_DEPTHS = {"basic", "advanced", "fast", "ultra-fast"}
 _DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
@@ -21,6 +23,15 @@ class Settings:
     groq_model: str = _DEFAULT_GROQ_MODEL
     groq_temperature: float = 0.2
     firecrawl_api_key: str = ""
+
+
+def _clean_secret(raw_value: str | None) -> str:
+    value = (raw_value or "").strip()
+    lower = value.lower()
+    # Treat untouched .env.example placeholders as unset so users get a clear setup error.
+    if not value or (lower.startswith("your-") and lower.endswith("-here")):
+        return ""
+    return value
 
 
 def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
@@ -59,18 +70,18 @@ def get_settings() -> Settings:
     groq_model = (os.getenv("GROQ_MODEL") or _DEFAULT_GROQ_MODEL).strip()
 
     return Settings(
-        tavily_api_key=(os.getenv("TAVILY_API_KEY") or "").strip(),
+        tavily_api_key=_clean_secret(os.getenv("TAVILY_API_KEY")),
         tavily_search_depth=search_depth,
         tavily_max_results=_parse_positive_int(
             os.getenv("TAVILY_MAX_RESULTS"),
             default=5,
             name="TAVILY_MAX_RESULTS",
         ),
-        groq_api_key=(os.getenv("GROQ_API_KEY") or "").strip(),
+        groq_api_key=_clean_secret(os.getenv("GROQ_API_KEY")),
         groq_model=groq_model,
         groq_temperature=_parse_temperature(os.getenv("GROQ_TEMPERATURE"), default=0.2),
         # Prefer standard uppercase FIRECRAWL_API_KEY; fall back to lowercase for local .env compatibility.
-        firecrawl_api_key=(
-            os.getenv("FIRECRAWL_API_KEY") or os.getenv("firecrawl_api_key") or ""
-        ).strip(),
+        firecrawl_api_key=_clean_secret(
+            os.getenv("FIRECRAWL_API_KEY") or os.getenv("firecrawl_api_key")
+        ),
     )

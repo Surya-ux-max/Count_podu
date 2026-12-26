@@ -1,12 +1,8 @@
 from typing import Any
 
+from search_agent.config import get_customization
 from search_agent.state import AgentState, SearchResult
 from search_agent.tools import crawl_site, map_site, scrape_url
-
-_MAX_SINGLE_PAGE_CHARS = 12000
-_MAX_CRAWL_LIMIT = 5
-_MAX_CRAWL_PAGE_CHARS = 3000
-_MAX_MAP_LIMIT = 25
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -45,7 +41,7 @@ def firecrawl_scrape_node(state: AgentState) -> dict[str, list[SearchResult] | l
     target_url = state["target_url"]
     scraped = scrape_url(target_url, formats=["markdown"], only_main_content=True)
 
-    markdown = _truncate(scraped.get("markdown") or "", _MAX_SINGLE_PAGE_CHARS)
+    markdown = _truncate(scraped.get("markdown") or "", get_customization().scrape_max_chars)
     title = _get_metadata_field(scraped.get("metadata"), "title") or target_url
 
     results: list[SearchResult] = []
@@ -60,7 +56,7 @@ def firecrawl_scrape_node(state: AgentState) -> dict[str, list[SearchResult] | l
 def firecrawl_map_node(state: AgentState) -> dict[str, list[SearchResult] | list[str]]:
     """Discover URLs across a website via Firecrawl map (one result per URL for accurate citations)."""
     target_url = state["target_url"]
-    mapped = map_site(target_url, limit=_MAX_MAP_LIMIT)
+    mapped = map_site(target_url, limit=get_customization().map_max_links)
     links = mapped.get("links", [])
 
     results: list[SearchResult] = []
@@ -85,7 +81,8 @@ def firecrawl_map_node(state: AgentState) -> dict[str, list[SearchResult] | list
 def firecrawl_crawl_node(state: AgentState) -> dict[str, list[SearchResult] | list[str]]:
     """Crawl a small bounded set of pages from a target URL via Firecrawl."""
     target_url = state["target_url"]
-    crawled = crawl_site(target_url, limit=_MAX_CRAWL_LIMIT, formats=["markdown"])
+    cfg = get_customization()
+    crawled = crawl_site(target_url, limit=cfg.crawl_max_pages, formats=["markdown"])
 
     results: list[SearchResult] = []
     sources: list[str] = []
@@ -95,7 +92,7 @@ def firecrawl_crawl_node(state: AgentState) -> dict[str, list[SearchResult] | li
         markdown_raw = getattr(doc, "markdown", None) if not isinstance(doc, dict) else doc.get("markdown")
         url = _get_metadata_field(metadata, "source_url", "sourceURL", "url") or target_url
         title = _get_metadata_field(metadata, "title") or url
-        content = _truncate(markdown_raw or "", _MAX_CRAWL_PAGE_CHARS)
+        content = _truncate(markdown_raw or "", cfg.crawl_max_page_chars)
 
         if content:
             results.append({"title": title, "url": url, "content": content})

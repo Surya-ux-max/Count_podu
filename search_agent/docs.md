@@ -20,7 +20,7 @@ Your Prompt
    - URL to discover/list pages        → firecrawl_map
    - URL to crawl multiple pages       → firecrawl_crawl (capped at 5 pages)
      │
-     ├──► direct_chat      (direct reply + capabilities.py) ──► END
+     ├──► direct_chat      (direct reply + customize.py) ──► END
      ├──► tavily_search    (Tavily Python SDK)                ──┐
      ├──► firecrawl_scrape (Firecrawl SDK → clean Markdown)   ──┤
      ├──► firecrawl_map    (Firecrawl SDK → per-URL results)  ──┤
@@ -153,7 +153,7 @@ search_agent/
 │       ├── config/
 │       │   ├── __init__.py
 │       │   ├── settings.py        # Reads & validates .env variables
-│       │   └── capabilities.py    # Executive behavior, verified capabilities & limits
+│       │   └── customize.py       # Loads & validates customization.md; builds prompts
 │       ├── llm/
 │       │   ├── __init__.py
 │       │   └── client.py          # Creates ChatGroq model
@@ -185,7 +185,9 @@ search_agent/
 ├── .env.example                   # Safe placeholder template
 ├── .gitignore
 ├── .python-version
+├── customization.md               # Plain-English agent customization (no Python edits!)
 ├── docs.md                        # You are reading this!
+├── message_to_developers.md       # Quick onboarding & customization guide
 ├── pyproject.toml
 ├── README.md
 └── uv.lock
@@ -238,9 +240,9 @@ Build from the bottom up so each layer only depends on layers below it:
   - Reads `FIRECRAWL_API_KEY` (with a fallback for lowercase `firecrawl_api_key`).
   - Exports a cached, immutable `Settings` object via `get_settings()`.
   - **Rule:** No other file reads `os.getenv(...)` directly.
-- `capabilities.py`:
-  - Single source of truth for `AGENT_NAME` (`Search Agent`), calm executive behavior (`AGENT_STYLE`), verified `CAPABILITIES`, and honest `LIMITATIONS`.
-  - Shared by the router and direct-chat node so the agent never claims tools it doesn't have.
+- `customize.py`:
+  - Dynamically loads and validates root **[customization.md](customization.md)** (no Python edits required to customize name, style, custom instructions, default format, memory size, or tool limits).
+  - Falls back to safe built-in defaults if `customization.md` is missing, and builds system prompts (`build_router_prompt`, `build_direct_chat_prompt`, `build_answer_prompt`).
 
 ### 2. LLM Client — `src/search_agent/llm/client.py`
 - `get_chat_model()` checks that `GROQ_API_KEY` is set (fail-fast clear error if missing) and returns a cached `ChatGroq` instance configured with `GROQ_MODEL` (`openai/gpt-oss-20b`), `GROQ_TEMPERATURE`, `timeout=30`, and `max_retries=2`.
@@ -266,7 +268,7 @@ Build from the bottom up so each layer only depends on layers below it:
 ### 5. Graph Nodes — `src/search_agent/nodes/`
 Each node takes `state: AgentState` and returns a dictionary with **only** the keys it updates:
 - `router_node.py` (`route_request`) — uses Groq structured output, verified capabilities, and recent `chat_history` to choose the route (`direct_chat`, `tavily_search`, `firecrawl_scrape`, `firecrawl_map`, or `firecrawl_crawl`) and `response_format`. Extracts real URLs via regex (safety guard: never calls Firecrawl without a real URL) and resolves pronouns like `"it"` from recent turns.
-- `chat_node.py` (`direct_chat_node`) — handles greetings, identity/capability/limit questions, and conversational follow-ups with zero web API calls, grounded in `capabilities.py`.
+- `chat_node.py` (`direct_chat_node`) — handles greetings, identity/capability/limit questions, and conversational follow-ups with zero web API calls, grounded in `customize.py`.
 - `search_node.py` (`web_search`) — calls Tavily `search_web()`, normalizes results, and deduplicates source URLs.
 - `firecrawl_node.py` — provides `firecrawl_scrape_node`, `firecrawl_map_node` (one `SearchResult` per URL so citations align 1-to-1), and `firecrawl_crawl_node` with safe limits (`12,000` chars per single scrape, `25` links for map, `5` pages max at `3,000` chars/page for crawl).
 - `answer_node.py` (`write_answer`) — formats numbered sources (`[1]`, `[2]`, ...) and asks Groq to return a grounded, schema-validated `AgentResponse` in an executive tone, quoting exact pricing/limits and suggesting 2–3 `next_actions`.
@@ -291,23 +293,26 @@ From inside `search_agent/`:
 # 1. Sync environment & register the editable package
 uv sync
 
-# 2. Capabilities / limits (routes to direct_chat — zero web calls)
+# 2. Verify Python, .env, and API keys (never prints secret values)
+uv run search-agent --check
+
+# 3. Capabilities / limits (routes to direct_chat — zero web calls)
 uv run search-agent "What can you do, and what are your limits?"
 
-# 3. General question (routes to Tavily)
+# 4. General question (routes to Tavily)
 uv run search-agent "What is LangGraph and when should I use it?"
 
-# 4. Comparison table (routes to Tavily + comparison_table)
+# 5. Comparison table (routes to Tavily + comparison_table)
 uv run search-agent "Compare Tavily vs Firecrawl for AI agents"
 
-# 5. Specific URL as JSON (routes to Firecrawl scrape + json)
+# 6. Specific URL as JSON (routes to Firecrawl scrape + json)
 uv run search-agent "Return as JSON the main features of https://www.firecrawl.dev/"
 
-# 6. Site map & bounded crawl (Firecrawl)
+# 7. Site map & bounded crawl (Firecrawl)
 uv run search-agent "Map the main pages on https://www.firecrawl.dev/"
 uv run search-agent "Crawl https://www.firecrawl.dev/ and summarize the main features"
 
-# 7. Interactive multi-turn session (keeps last 6 turns in memory)
+# 8. Interactive multi-turn session (keeps last 6 turns in memory)
 uv run search-agent
 ```
 

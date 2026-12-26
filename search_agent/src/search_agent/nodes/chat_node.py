@@ -2,7 +2,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from search_agent.config.capabilities import AGENT_STYLE, build_capabilities_text
+from search_agent.config import build_direct_chat_prompt, get_customization
 from search_agent.formatters import format_agent_output
 from search_agent.llm import get_chat_model
 from search_agent.schemas import AgentResponse
@@ -12,25 +12,14 @@ from search_agent.state import AgentState, ChatMessage
 def _format_history(history: list[ChatMessage]) -> str:
     if not history:
         return "None"
-    lines = [f"{msg['role'].capitalize()}: {msg['content']}" for msg in history[-6:]]
-    return "\n".join(lines)
+    return "\n".join(f"{msg['role'].capitalize()}: {msg['content']}" for msg in history[-6:])
 
 
 def direct_chat_node(state: AgentState) -> dict[str, Any]:
     """Answer greetings, capability questions, or follow-ups without calling web tools."""
     question = state["question"]
-    response_format = state.get("response_format", "summary")
+    response_format = state.get("response_format", get_customization().default_response_format)
     history = state.get("chat_history", [])
-
-    system_prompt = (
-        f"{AGENT_STYLE}\n\n"
-        f"{build_capabilities_text()}\n\n"
-        "Rules:\n"
-        "- Only claim capabilities listed above. Be transparent about limitations.\n"
-        "- Do not invent live/current external facts without searching the web.\n"
-        "- Use citations=[] and citations_used=[] since no web tool was called.\n"
-        "- Include 2-3 crisp, genuinely helpful next_actions tailored to what the user asked."
-    )
 
     user_prompt = (
         f"Requested response_format: {response_format}\n\n"
@@ -43,7 +32,7 @@ def direct_chat_node(state: AgentState) -> dict[str, Any]:
     )
     response: AgentResponse = structured_llm.invoke(
         [
-            SystemMessage(content=system_prompt),
+            SystemMessage(content=build_direct_chat_prompt()),
             HumanMessage(content=user_prompt),
         ]
     )

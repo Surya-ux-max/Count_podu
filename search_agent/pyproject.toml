@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Search agent built with LangGraph, Tavily, Firecrawl, and Groq (openai/gpt-oss-20b)."
 readme = "README.md"
 requires-python = ">=3.14"
+keywords = ["langgraph", "tavily", "firecrawl", "groq", "search-agent", "ai-agent"]
 dependencies = [
     "firecrawl>=4.63.0",
     "langchain-groq>=1.2.1",
@@ -11,6 +12,9 @@ dependencies = [
     "python-dotenv>=1.2.5",
     "tavily-python>=0.8.5",
 ]
+
+[project.urls]
+Repository = "https://github.com/Surya-ux-max/Count_podu"
 
 [project.scripts]
 search-agent = "search_agent.main:main"
