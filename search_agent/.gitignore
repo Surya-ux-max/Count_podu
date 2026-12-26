@@ -3,24 +3,32 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+*.egg
 dist/
 build/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 .ipynb_checkpoints/
+.cache/
 
 # Virtual environments
 .venv/
 venv/
 
-# LangGraph / local databases
+# LangGraph / Tavily / local databases
 .langgraph_api/
+.tavily/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
+*.sqlite-shm
+*.sqlite-wal
 
 # Environment variables & secrets
 .env
