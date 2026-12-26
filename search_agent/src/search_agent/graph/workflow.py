@@ -1,27 +1,54 @@
 from langgraph.graph import END, START, StateGraph
 
-from search_agent.nodes import plan_query, web_search, write_answer
+from search_agent.nodes import (
+    firecrawl_crawl_node,
+    firecrawl_map_node,
+    firecrawl_scrape_node,
+    route_request,
+    web_search,
+    write_answer,
+)
 from search_agent.state import AgentState
 
 
+def _select_tool_node(state: AgentState) -> str:
+    return state.get("route") or "tavily_search"
+
+
 def build_graph():
-    """Build and compile the 3-step LangGraph search workflow."""
+    """Build and compile the routed LangGraph workflow (Tavily + Firecrawl)."""
     builder = StateGraph(AgentState)
 
-    builder.add_node("plan_query", plan_query)
-    builder.add_node("web_search", web_search)
+    builder.add_node("route_request", route_request)
+    builder.add_node("tavily_search", web_search)
+    builder.add_node("firecrawl_scrape", firecrawl_scrape_node)
+    builder.add_node("firecrawl_map", firecrawl_map_node)
+    builder.add_node("firecrawl_crawl", firecrawl_crawl_node)
     builder.add_node("write_answer", write_answer)
 
-    builder.add_edge(START, "plan_query")
-    builder.add_edge("plan_query", "web_search")
-    builder.add_edge("web_search", "write_answer")
+    builder.add_edge(START, "route_request")
+    builder.add_conditional_edges(
+        "route_request",
+        _select_tool_node,
+        {
+            "tavily_search": "tavily_search",
+            "firecrawl_scrape": "firecrawl_scrape",
+            "firecrawl_map": "firecrawl_map",
+            "firecrawl_crawl": "firecrawl_crawl",
+        },
+    )
+
+    builder.add_edge("tavily_search", "write_answer")
+    builder.add_edge("firecrawl_scrape", "write_answer")
+    builder.add_edge("firecrawl_map", "write_answer")
+    builder.add_edge("firecrawl_crawl", "write_answer")
     builder.add_edge("write_answer", END)
 
     return builder.compile()
 
 
 def run_search_agent(question: str) -> AgentState:
-    """Execute the compiled search agent for a single user question."""
+    """Execute the compiled routed search agent for a single user prompt."""
     cleaned_question = question.strip()
     if not cleaned_question:
         raise ValueError("Question must not be empty.")

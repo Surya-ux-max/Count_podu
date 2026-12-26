@@ -20,6 +20,7 @@ class Settings:
     groq_api_key: str = ""
     groq_model: str = _DEFAULT_GROQ_MODEL
     groq_temperature: float = 0.2
+    firecrawl_api_key: str = ""
 
 
 def _parse_positive_int(raw_value: str | None, default: int, name: str) -> int:
@@ -68,4 +69,8 @@ def get_settings() -> Settings:
         groq_api_key=(os.getenv("GROQ_API_KEY") or "").strip(),
         groq_model=groq_model,
         groq_temperature=_parse_temperature(os.getenv("GROQ_TEMPERATURE"), default=0.2),
+        # Prefer standard uppercase FIRECRAWL_API_KEY; fall back to lowercase for local .env compatibility.
+        firecrawl_api_key=(
+            os.getenv("FIRECRAWL_API_KEY") or os.getenv("firecrawl_api_key") or ""
+        ).strip(),
     )

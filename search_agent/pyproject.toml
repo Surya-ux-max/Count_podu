@@ -1,10 +1,11 @@
 [project]
 name = "search-agent"
 version = "0.1.0"
-description = "Search agent built with LangGraph, Tavily, and Groq (openai/gpt-oss-20b)."
+description = "Search agent built with LangGraph, Tavily, Firecrawl, and Groq (openai/gpt-oss-20b)."
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "firecrawl>=4.63.0",
     "langchain-groq>=1.2.1",
     "langgraph>=1.3.6",
     "python-dotenv>=1.2.5",

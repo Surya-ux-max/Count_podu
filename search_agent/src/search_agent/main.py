@@ -1,5 +1,6 @@
 import sys
 
+from search_agent.formatters import format_agent_output
 from search_agent.graph import run_search_agent
 
 
@@ -16,16 +17,7 @@ def main() -> None:
         raise SystemExit(1)
 
     result = run_search_agent(question)
-
-    print(f"\nSearch Query: {result.get('search_query', question)}\n")
-    print("Answer:")
-    print(result.get("answer", ""))
-
-    sources = result.get("sources", [])
-    if sources:
-        print("\nSources:")
-        for index, url in enumerate(sources, start=1):
-            print(f"[{index}] {url}")
+    print("\n" + format_agent_output(result))
 
 
 if __name__ == "__main__":
