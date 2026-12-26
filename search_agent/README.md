@@ -7,13 +7,15 @@ A clean, modular web search agent built with **LangGraph**, **Tavily**, **Firecr
 ## Workflow
 
 ```text
-                         ┌──► tavily_search    ──┐
-                         ├──► firecrawl_scrape ──┤
-START ──► route_request ─┼──► firecrawl_map    ──┼──► write_answer (Groq) ──► END
+                         ┌──► direct_chat      ──► END (direct reply, no web call)
+                         ├──► tavily_search    ──┐
+START ──► route_request ─┼──► firecrawl_scrape ──┼──► write_answer (Groq) ──► END
+                         ├──► firecrawl_map    ──┤
                          └──► firecrawl_crawl  ──┘
 ```
 
-- General questions → **Tavily** (`tavily_search`)
+- Greetings / capability questions / follow-ups → **Direct Chat** (`direct_chat`, zero web credits used)
+- General questions & comparisons → **Tavily** (`tavily_search`)
 - Single URL to read/scrape/summarize → **Firecrawl** (`firecrawl_scrape`)
 - Website URL discovery/mapping → **Firecrawl** (`firecrawl_map`)
 - Multi-page site crawl (capped at 5 pages) → **Firecrawl** (`firecrawl_crawl`)
@@ -29,7 +31,8 @@ search_agent/
 ├── src/
 │   └── search_agent/
 │       ├── config/
-│       │   └── settings.py      # Environment loading & validated config
+│       │   ├── settings.py      # Environment loading & validated config
+│       │   └── capabilities.py  # Executive behavior, verified capabilities & limits
 │       ├── llm/
 │       │   └── client.py        # Groq ChatGroq factory
 │       ├── schemas/
@@ -40,7 +43,8 @@ search_agent/
 │       │   ├── tavily_tool.py     # Official Tavily Python SDK wrapper
 │       │   └── firecrawl_tool.py  # Official Firecrawl SDK wrapper (scrape/map/crawl/search)
 │       ├── nodes/
-│       │   ├── router_node.py     # Picks tool route & output format
+│       │   ├── router_node.py     # Picks tool/direct route & output format
+│       │   ├── chat_node.py       # Handles greetings, capabilities & follow-ups
 │       │   ├── search_node.py     # Executes Tavily search & collects sources
 │       │   ├── firecrawl_node.py  # Firecrawl scrape/map/crawl nodes (bounded)
 │       │   └── answer_node.py     # Returns schema-validated grounded response

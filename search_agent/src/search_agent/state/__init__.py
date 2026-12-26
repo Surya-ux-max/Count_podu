@@ -1,3 +1,3 @@
-from .agent_state import AgentState, SearchResult
+from .agent_state import AgentState, ChatMessage, SearchResult
 
-__all__ = ["AgentState", "SearchResult"]
+__all__ = ["AgentState", "ChatMessage", "SearchResult"]

@@ -44,7 +44,7 @@ def format_agent_output(state: AgentState) -> str:
             "route": route,
             "route_reason": state.get("route_reason", ""),
             "response_format": response_format,
-            "search_query": state.get("search_query", ""),
+            "search_query": state.get("search_query", "") if route == "tavily_search" else "",
             "target_url": state.get("target_url", ""),
             "response": structured,
             "sources": sources,
@@ -68,6 +68,7 @@ def format_agent_output(state: AgentState) -> str:
     headers = structured.get("table_headers") or []
     rows = structured.get("table_rows") or []
     details = (structured.get("details") or "").strip()
+    next_actions = [a.strip() for a in (structured.get("next_actions") or []) if a and a.strip()]
 
     if title:
         sections.append(f"## {title}")
@@ -91,5 +92,9 @@ def format_agent_output(state: AgentState) -> str:
     sources_block = _format_sources(sources)
     if sources_block:
         sections.append(sources_block)
+
+    if next_actions and response_format != "direct_answer":
+        next_lines = ["Suggested Next Steps:"] + [f"- {step}" for step in next_actions[:3]]
+        sections.append("\n".join(next_lines))
 
     return "\n\n".join(sections)

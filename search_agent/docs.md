@@ -6,31 +6,33 @@ This guide walks you through **every step** we took to build this **LangGraph + 
 
 ## How the Agent Works
 
-When you ask a question, the agent runs a **routed LangGraph workflow** that automatically chooses between **Tavily** and **Firecrawl**:
+When you ask a question, the agent runs a **routed LangGraph workflow** that decides whether to reply directly or call **Tavily** / **Firecrawl**:
 
 ```text
 Your Prompt
      │
      ▼
 1. route_request (Groq: openai/gpt-oss-20b)
-   Decides which tool fits best and prepares inputs:
-   - No URL / general question   → tavily_search
-   - Single URL to read/scrape   → firecrawl_scrape
-   - URL to discover/list pages  → firecrawl_map
-   - URL to crawl multiple pages → firecrawl_crawl (capped at 5 pages)
+   Knows its verified capabilities & recent chat history, then picks route + format:
+   - Greetings / capabilities / limits → direct_chat (no web call)
+   - No URL / general question         → tavily_search
+   - Single URL to read/scrape         → firecrawl_scrape
+   - URL to discover/list pages        → firecrawl_map
+   - URL to crawl multiple pages       → firecrawl_crawl (capped at 5 pages)
      │
-     ├──► tavily_search    (Tavily Python SDK)
-     ├──► firecrawl_scrape (Firecrawl SDK → clean Markdown)
-     ├──► firecrawl_map    (Firecrawl SDK → list of URLs)
-     └──► firecrawl_crawl  (Firecrawl SDK → multi-page Markdown)
-     │
-     ▼
-2. write_answer (Groq: openai/gpt-oss-20b)
-   Writes a clear answer grounded ONLY in the retrieved results,
-   with inline citations like [1], [2].
-     │
-     ▼
-Final Answer + Source URLs
+     ├──► direct_chat      (direct reply + capabilities.py) ──► END
+     ├──► tavily_search    (Tavily Python SDK)                ──┐
+     ├──► firecrawl_scrape (Firecrawl SDK → clean Markdown)   ──┤
+     ├──► firecrawl_map    (Firecrawl SDK → per-URL results)  ──┤
+     └──► firecrawl_crawl  (Firecrawl SDK → multi-page MD)    ──┘
+                                                                │
+                                                                ▼
+                                                2. write_answer (Groq)
+                                                   Executive summary, citations [1],
+                                                   adaptive format & next_actions
+                                                                │
+                                                                ▼
+                                                               END
 ```
 
 Why this design?
@@ -149,7 +151,8 @@ search_agent/
 │       ├── __init__.py
 │       ├── config/
 │       │   ├── __init__.py
-│       │   └── settings.py        # Reads & validates .env variables
+│       │   ├── settings.py        # Reads & validates .env variables
+│       │   └── capabilities.py    # Executive behavior, verified capabilities & limits
 │       ├── llm/
 │       │   ├── __init__.py
 │       │   └── client.py          # Creates ChatGroq model
@@ -165,7 +168,8 @@ search_agent/
 │       │   └── firecrawl_tool.py  # Firecrawl scrape/map/crawl/search
 │       ├── nodes/
 │       │   ├── __init__.py
-│       │   ├── router_node.py     # Picks tool route & output format
+│       │   ├── router_node.py     # Picks tool/direct route & output format
+│       │   ├── chat_node.py       # Handles greetings, capabilities & follow-ups
 │       │   ├── search_node.py     # Tavily search node
 │       │   ├── firecrawl_node.py  # Firecrawl scrape/map/crawl nodes
 │       │   └── answer_node.py     # Returns schema-validated response

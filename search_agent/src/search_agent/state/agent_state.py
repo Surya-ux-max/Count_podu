@@ -9,10 +9,16 @@ class SearchResult(TypedDict):
     content: str
 
 
+class ChatMessage(TypedDict):
+    role: str
+    content: str
+
+
 class AgentState(TypedDict, total=False):
     """Shared state passed between LangGraph nodes."""
 
     question: str
+    chat_history: list[ChatMessage]
     route: RouteName
     route_reason: str
     response_format: ResponseFormat

@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 RouteName = Literal[
+    "direct_chat",
     "tavily_search",
     "firecrawl_scrape",
     "firecrawl_map",
@@ -23,7 +24,7 @@ class RouteDecision(BaseModel):
     """Structured routing decision inferred from the user's request."""
 
     route: RouteName = Field(
-        description="Which web tool to run based on the user's request and presence of a URL."
+        description="Which tool or direct reply path best handles the user's request."
     )
     response_format: ResponseFormat = Field(
         description="Best output format matching the user's intent or explicit formatting request."
@@ -41,10 +42,10 @@ class KeyPoint(BaseModel):
     """A single grounded point with optional 1-based source citation numbers."""
 
     label: str = Field(description="Short bold-style heading or item name.")
-    detail: str = Field(description="Concise factual detail supported by the sources.")
+    detail: str = Field(description="Concise factual detail supported by sources or verified context.")
     citations: list[int] = Field(
         default_factory=list,
-        description="1-based source numbers supporting this point (e.g. [1, 2]).",
+        description="1-based source numbers supporting this point (e.g. [1, 2]); empty for direct_chat.",
     )
 
 
@@ -54,11 +55,11 @@ class AgentResponse(BaseModel):
     format: ResponseFormat = Field(description="The chosen response format.")
     title: str = Field(description="Short clear title for the response.")
     summary: str = Field(
-        description="Direct answer or concise executive summary grounded in the sources."
+        description="Bottom-line answer or concise executive summary."
     )
     key_points: list[KeyPoint] = Field(
         default_factory=list,
-        description="Structured bullet points, steps, or feature breakdowns.",
+        description="Structured bullet points, steps, capabilities, or takeaways.",
     )
     table_headers: list[str] = Field(
         default_factory=list,
@@ -71,6 +72,10 @@ class AgentResponse(BaseModel):
     details: str = Field(
         default="",
         description="Optional expanded prose (used primarily for detailed_report).",
+    )
+    next_actions: list[str] = Field(
+        default_factory=list,
+        description="Up to 3 concise, proactive follow-up prompts the user could ask next.",
     )
     citations_used: list[int] = Field(
         default_factory=list,
